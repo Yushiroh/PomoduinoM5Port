@@ -1,506 +1,88 @@
-#include <Arduino.h>
-#include "M5Cardputer.h"
-#include <M5GFX.h>
+// YushiPomo for the M5Stack Cardputer ADV: Pomodoro and timer, no Wi-Fi.
+// This file is only the hardware side (keys, screen, speaker, battery, saved settings). What the app does is in
+// app.cpp and how it looks in screens.cpp; the browser preview (preview/) runs those same two files.
+#include <M5Cardputer.h>
+#include <Preferences.h>
+#include "app.h"
+#include "screens.h"
 
-int mainState = 0;
-int timerMinutes = 0;
-int workMinute = 0;
-int breakMinute = 0;
-int minute = 59;
-int savedMinute;
-int savedBreak;
-int soundState = 1;
-int masterVolume = 50;
-int volumeLevel = 0;
+static M5Canvas canvas(&M5Cardputer.Display);
+static App app;
 
-unsigned long prevMills = 0;
-unsigned long timeInt = 1000;
+struct CardputerHal : Hal {
+  int landscape = 0;   // the rotation that makes the panel wide: 0 or 1, depending on the M5GFX version
 
-void stateLoad( int state);
-void pomoState();
-void timerState();
-void defState();
-void runTimer();
-void workTimer();
-void breakSetState();
-void breakTimer();
-void beepTone(int toneVal, int volume);
-void resetParams();
-void postSesh();
-void postTimer();
+  void tone(int hz, int ms) override { M5Cardputer.Speaker.tone(hz, ms, 0, true); }   // plays in the background
+  void toneOff() override { M5Cardputer.Speaker.stop(0); }
+  void volume(int v) override { M5Cardputer.Speaker.setVolume((uint8_t)v); }
+  void brightness(int v) override { M5Cardputer.Display.setBrightness((uint8_t)v); }
+  void flip(bool upsideDown) override { M5Cardputer.Display.setRotation(landscape + (upsideDown ? 2 : 0)); }
+  int battery() override { return M5Cardputer.Power.getBatteryLevel(); }
+
+  // NVS, own name so it shares the flash with TeachingPal and MorseTree
+  void save(const Settings &s) override {
+    Preferences p;
+    if (!p.begin("yushipomo", false)) return;
+    p.putInt("work", s.work);
+    p.putInt("break", s.brk);
+    p.putInt("long", s.longBrk);
+    p.putInt("rounds", s.rounds);
+    p.putInt("timer", s.timer);
+    p.putInt("volume", s.volume);
+    p.putBool("flip", s.flip);
+    p.end();
+  }
+  Settings load() {
+    Settings s;
+    Preferences p;
+    if (!p.begin("yushipomo", true)) return s;   // first start: the defaults
+    s.work = p.getInt("work", s.work);
+    s.brk = p.getInt("break", s.brk);
+    s.longBrk = p.getInt("long", s.longBrk);
+    s.rounds = p.getInt("rounds", s.rounds);
+    s.timer = p.getInt("timer", s.timer);
+    s.volume = p.getInt("volume", s.volume);
+    s.flip = p.getBool("flip", s.flip);
+    p.end();
+    return s;
+  }
+} hal;
+
+// New presses only. isChange() misses a press that comes together with a release, so compare the held keys ourselves.
+static void readKeys() {
+  static uint64_t before = 0;
+  uint64_t held = 0;
+  for (const auto &p : M5Cardputer.Keyboard.keyList())
+    if (p.x >= 0 && p.x < 14 && p.y >= 0 && p.y < 4) held |= 1ULL << (p.y * 14 + p.x);
+  uint64_t pressed = held & ~before;
+  before = held;
+  while (pressed) {
+    const int i = __builtin_ctzll(pressed);
+    pressed &= pressed - 1;
+    const uint8_t v = _key_value_map[i / 14][i % 14].value_first;
+    const char k = v == KEY_ENTER ? KEY_CH_ENTER : v == KEY_BACKSPACE ? KEY_CH_DEL : v >= ' ' && v < 0x7F ? (char)v : 0;
+    app.key(k, millis());   // 0 = a key without a job (Tab, Fn ...): still stops the alarm and wakes the screen
+  }
+  if (M5Cardputer.BtnA.wasPressed()) app.key(KEY_CH_TURN, millis());
+}
 
 void setup() {
-    auto cfg = M5.config();
-    M5Cardputer.begin(cfg, true);
-    M5Cardputer.Display.setRotation(1);
-    M5Cardputer.Display.setTextColor(WHITE);
-    M5Cardputer.Display.setTextDatum(middle_center);
-    M5Cardputer.Display.setFont(&fonts::FreeSansBold12pt7b);
-    M5Cardputer.Display.setTextSize(1);
-    M5Cardputer.Display.drawString("YushidoroM5", M5Cardputer.Display.width() / 2, M5Cardputer.Display.height() / 2);
-    delay(1000);
-    M5Cardputer.Display.clear();
+  auto cfg = M5.config();
+  M5Cardputer.begin(cfg, true);
+  M5Cardputer.Display.setRotation(0);
+  if (M5Cardputer.Display.width() < M5Cardputer.Display.height()) hal.landscape = 1;
+  canvas.setColorDepth(16);
+  canvas.createSprite(240, 135);
+  app.begin(&hal, hal.load(), millis());
 }
 
 void loop() {
-    M5Cardputer.update();
-    stateLoad(mainState);
-}
-
-void stateLoad(int state){
-  switch (state)
-  {
-  case 0:
-    defState();
-    break;
-  case 1:
-    pomoState();
-    break;
-  
-  case 2:
-    timerState();
-    break;
-
-  case 3:
-    runTimer();
-    break;
-
-  case 4:
-    workTimer();
-    break;
-
-
-  case 5:
-    breakSetState();
-    break;
-
-
-  case 6:
-    breakTimer();
-    break;
-
-
-  case 7:
-    postSesh();
-    break;
-
-
-  case 8:
-    postTimer();
-    break;
-
-  default:
-    break;
+  M5Cardputer.update();
+  readKeys();
+  app.tick(millis());
+  if (app.takeDirty()) {          // only when something changed, and as one finished picture: no flicker
+    drawScreen(canvas, app);
+    canvas.pushSprite(0, 0);
   }
-}
-
-void pomoState(){
-
-    M5Cardputer.Display.setTextColor(BLUE, BLACK);
-    M5Cardputer.Display.setFont(&fonts::FreeSansBold12pt7b);
-    M5Cardputer.Display.drawString("POMO MODE", M5Cardputer.Display.width() / 2, 15);
-    M5Cardputer.Display.setFont(&fonts::FreeSans9pt7b);
-    M5Cardputer.Display.drawString("Set work time (Minutes):", M5Cardputer.Display.width() / 2, 15+30);
-    M5Cardputer.Display.setFont(&fonts::FreeSansBold24pt7b);
-    M5Cardputer.Display.drawNumber(workMinute, M5Cardputer.Display.width() / 2, 15+15+60);
-
-    M5Cardputer.Display.setFont(&fonts::FreeSansBold9pt7b);
-    M5Cardputer.Display.setTextColor(RED, BLACK);
-    M5Cardputer.Display.drawString("^/v  = 1            +/- = 5", M5Cardputer.Display.width()/2, 15+20+25+25+35);
-
-      if(workMinute >= 61 ||  workMinute < 0){
-        workMinute = 0;
-        M5Cardputer.Display.clear();
-      }else{
-      }
-
-    if(M5Cardputer.Keyboard.isChange()){
-      if(M5Cardputer.Keyboard.isKeyPressed(KEY_BACKSPACE)){
-        M5Cardputer.Display.clear();
-        mainState = 0;
-      }else if(M5Cardputer.Keyboard.isKeyPressed('=')){
-
-        M5Cardputer.Display.clear();
-        workMinute += 5;
-
-      }else if(M5Cardputer.Keyboard.isKeyPressed('-')){
-
-        M5Cardputer.Display.clear();
-        workMinute-= 5;
-
-      }else if(M5Cardputer.Keyboard.isKeyPressed(';')){
-
-        M5Cardputer.Display.clear();
-        workMinute += 1;
-
-      }else if(M5Cardputer.Keyboard.isKeyPressed('.')){
-
-        M5Cardputer.Display.clear();
-        workMinute -= 1;
-
-      }else if(M5Cardputer.Keyboard.isKeyPressed(KEY_ENTER)){
-
-        M5Cardputer.Display.clear();
-        workMinute = workMinute > 0 ? workMinute - 1 : workMinute;
-        savedMinute = workMinute;
-        mainState = 5;
-        
-      }else{
-      }
-    }
-}
-
-void breakSetState(){
-
-    M5Cardputer.Display.setTextColor(GREEN, BLACK);
-    M5Cardputer.Display.setFont(&fonts::FreeSansBold12pt7b);
-    M5Cardputer.Display.drawString("POMO MODE", M5Cardputer.Display.width() / 2, 15);
-    M5Cardputer.Display.setFont(&fonts::FreeSans9pt7b);
-    M5Cardputer.Display.drawString("Set break time (Minutes):", M5Cardputer.Display.width() / 2, 15+30);
-    M5Cardputer.Display.setFont(&fonts::FreeSansBold24pt7b);
-    M5Cardputer.Display.drawNumber(breakMinute, M5Cardputer.Display.width() / 2, 15+15+60);
-
-    M5Cardputer.Display.setFont(&fonts::FreeSansBold9pt7b);
-    M5Cardputer.Display.setTextColor(RED, BLACK);
-    M5Cardputer.Display.drawString("^/v  = 1            +/- = 5", M5Cardputer.Display.width()/2, 15+20+25+25+35);
-    
-      if(breakMinute >= 61 ||  breakMinute < 0){
-        breakMinute = 0;
-        M5Cardputer.Display.clear();
-      }else{
-      }
-
-    if(M5Cardputer.Keyboard.isChange()){
-      if(M5Cardputer.Keyboard.isKeyPressed(KEY_BACKSPACE)){
-        M5Cardputer.Display.clear();
-        mainState = 0;
-      }else if(M5Cardputer.Keyboard.isKeyPressed('=')){
-
-        M5Cardputer.Display.clear();
-        breakMinute += 5;
-
-      }else if(M5Cardputer.Keyboard.isKeyPressed('-')){
-
-        M5Cardputer.Display.clear();
-        breakMinute-= 5;
-
-      }else if(M5Cardputer.Keyboard.isKeyPressed(';')){
-
-        M5Cardputer.Display.clear();
-        breakMinute += 1;
-
-      }else if(M5Cardputer.Keyboard.isKeyPressed('.')){
-
-        M5Cardputer.Display.clear();
-        breakMinute -= 1;
-
-      }else if(M5Cardputer.Keyboard.isKeyPressed(KEY_ENTER)){
-
-        M5Cardputer.Display.clear();
-        breakMinute = breakMinute > 0 ? breakMinute - 1 : breakMinute;
-        savedBreak = breakMinute;
-        mainState = 4;
-      }else{
-      }
-    }
-}
-
-void timerState(){
-
-    M5Cardputer.Display.setTextColor(BLUE, BLACK);
-    M5Cardputer.Display.setFont(&fonts::FreeSansBold12pt7b);
-    M5Cardputer.Display.drawString("TIMER MODE", M5Cardputer.Display.width() / 2, 15);
-    M5Cardputer.Display.setFont(&fonts::FreeSans9pt7b);
-    M5Cardputer.Display.drawString("Set Timer (Minutes):", M5Cardputer.Display.width() / 2, 15+30);
-    M5Cardputer.Display.setFont(&fonts::FreeSansBold24pt7b);
-    M5Cardputer.Display.drawNumber(timerMinutes, M5Cardputer.Display.width() / 2, 15+15+60);
-
-    M5Cardputer.Display.setFont(&fonts::FreeSansBold9pt7b);
-    M5Cardputer.Display.setTextColor(RED, BLACK);
-    M5Cardputer.Display.drawString("^/v  = 1            +/- = 5", M5Cardputer.Display.width()/2, 15+20+25+25+35);
-
-      if(timerMinutes >= 61 || timerMinutes < 0){
-        timerMinutes = 0;
-        M5Cardputer.Display.clear();
-      }else{
-      }
-
-    if(M5Cardputer.Keyboard.isChange()){
-      if(M5Cardputer.Keyboard.isKeyPressed(KEY_BACKSPACE)){
-        M5Cardputer.Display.clear();
-        mainState = 0;
-      }else if(M5Cardputer.Keyboard.isKeyPressed('=')){
-
-        M5Cardputer.Display.clear();
-        timerMinutes += 5;
-
-      }else if(M5Cardputer.Keyboard.isKeyPressed('-')){
-
-        M5Cardputer.Display.clear();
-        timerMinutes -= 5;
-
-      }else if(M5Cardputer.Keyboard.isKeyPressed(';')){
-
-        M5Cardputer.Display.clear();
-        timerMinutes += 1;
-
-      }else if(M5Cardputer.Keyboard.isKeyPressed('.')){
-
-        M5Cardputer.Display.clear();
-        timerMinutes -= 1;
-
-      }else if(M5Cardputer.Keyboard.isKeyPressed(KEY_ENTER)){
-
-        M5Cardputer.Display.clear();
-        timerMinutes = timerMinutes > 0 ? timerMinutes - 1 : timerMinutes;
-        mainState = 3;
-        
-      }else{
-      }
-    }
-}
-
-void defState(){
-
-    M5Cardputer.Display.setFont(&fonts::FreeSansBold12pt7b);
-    M5Cardputer.Display.setTextColor(BLUE, BLACK);
-    M5Cardputer.Display.drawString("Select Mode:", M5Cardputer.Display.width()/2, 15+20);
-    M5Cardputer.Display.drawString("1 Pomodoro Mode", M5Cardputer.Display.width()/2,15+20+25);
-    M5Cardputer.Display.drawString("2 Timer Mode", M5Cardputer.Display.width()/2, 15+20+25+25);
-
-    M5Cardputer.Display.setFont(&fonts::FreeSans9pt7b);
-    M5Cardputer.Display.setTextColor(RED, BLACK);
-    M5Cardputer.Display.drawString("Volume(^/v):", 80, 15+20+25+25+35);
-    M5Cardputer.Display.drawNumber(volumeLevel, 160, 15+20+25+25+35);
-
-    volumeLevel = (volumeLevel > 5 || volumeLevel < 1) ? volumeLevel = 1 : volumeLevel;
-
-    if(M5Cardputer.Keyboard.isChange()){
-      if(M5Cardputer.Keyboard.isKeyPressed('1')){
-        M5Cardputer.Display.clear();
-        beepTone(3,volumeLevel);
-        mainState = 1;
-      }else if(M5Cardputer.Keyboard.isKeyPressed('2')){
-        M5Cardputer.Display.clear();
-        beepTone(3,volumeLevel);
-        mainState = 2;
-      }else if(M5Cardputer.Keyboard.isKeyPressed(';')){
-        volumeLevel+=1;
-        beepTone(3,volumeLevel);
-      }else if(M5Cardputer.Keyboard.isKeyPressed('.')){
-        volumeLevel-=1;
-        beepTone(3,volumeLevel);
-      }
-    }
-}
-
-void runTimer() {
-  unsigned long cMills = millis();
-  if (cMills - prevMills >= timeInt) {
-    M5Cardputer.Display.setFont(&fonts::FreeSans9pt7b);
-    M5Cardputer.Display.drawString("Timer running...", M5Cardputer.Display.width() / 2,20);
-    M5Cardputer.Display.setFont(&fonts::FreeSansBold24pt7b);
-    M5Cardputer.Display.drawString(":", M5Cardputer.Display.width() / 2, M5Cardputer.Display.height() / 2);
-    M5Cardputer.Display.drawNumber(timerMinutes, (M5Cardputer.Display.width() / 2) - 40, M5Cardputer.Display.height() / 2);
-    M5Cardputer.Display.setTextPadding(50);
-    M5Cardputer.Display.drawNumber(minute, (M5Cardputer.Display.width() / 2) + 40, M5Cardputer.Display.height() / 2);
-    prevMills = cMills;
-    minute--;
-
-    if ((minute < 0 && timerMinutes > 0) || minute == 60){
-        minute = 59;
-        timerMinutes--;
-        Serial.println(timerMinutes);
-    }else if(minute < 0 && timerMinutes == 0) {
-      M5Cardputer.Display.clear();
-      mainState = 8;
-    }
-
-    if(M5Cardputer.Keyboard.isChange()){
-        if(M5Cardputer.Keyboard.isKeyPressed(KEY_BACKSPACE)){
-              M5Cardputer.Display.clear();
-              resetParams();
-              mainState = 0;
-        }
-    }
-  }
-}
-
-void workTimer() {
-  
-  unsigned long cMills = millis();
-  if (cMills - prevMills >= timeInt) {
-    M5Cardputer.Display.setTextColor(YELLOW,BLACK);
-    M5Cardputer.Display.setFont(&fonts::FreeSans9pt7b);
-    M5Cardputer.Display.drawString("WORK TIME!", M5Cardputer.Display.width() / 2,20);
-    M5Cardputer.Display.setFont(&fonts::FreeSansBold24pt7b);
-    M5Cardputer.Display.drawString(":", M5Cardputer.Display.width() / 2, M5Cardputer.Display.height() / 2);
-    M5Cardputer.Display.drawNumber(workMinute, (M5Cardputer.Display.width() / 2) - 40, M5Cardputer.Display.height() / 2);
-    M5Cardputer.Display.setTextPadding(50);
-    M5Cardputer.Display.drawNumber(minute, (M5Cardputer.Display.width() / 2) + 40, M5Cardputer.Display.height() / 2);
-    prevMills = cMills;
-    minute--;
-    if ((minute < 0 && workMinute > 0) || minute == 60) {
-      minute = 59;
-      workMinute--;
-    } else if (minute < 0 && workMinute == 0) {
-      minute = 59;
-      beepTone(2,volumeLevel);
-      M5Cardputer.Display.clear();
-      mainState = 6;
-    }
-  }
-
-  if(M5Cardputer.Keyboard.isChange()){
-      if(M5Cardputer.Keyboard.isKeyPressed(KEY_BACKSPACE)){
-            resetParams();
-             M5Cardputer.Display.clear();
-             mainState = 0;
-      }
-  }
-}
-
-
-
-void breakTimer() {
-
-  unsigned long cMills = millis();
-  if (cMills - prevMills >= timeInt) {
-    M5Cardputer.Display.setTextColor(GREEN,BLACK);
-    M5Cardputer.Display.setFont(&fonts::FreeSans9pt7b);
-    M5Cardputer.Display.drawString("Break time!", M5Cardputer.Display.width() / 2,20);
-    M5Cardputer.Display.setFont(&fonts::FreeSansBold24pt7b);
-    M5Cardputer.Display.drawString(":", M5Cardputer.Display.width() / 2, M5Cardputer.Display.height() / 2);
-    M5Cardputer.Display.drawNumber(breakMinute, (M5Cardputer.Display.width() / 2) - 40, M5Cardputer.Display.height() / 2);
-    M5Cardputer.Display.setTextPadding(50);
-    M5Cardputer.Display.drawNumber(minute, (M5Cardputer.Display.width() / 2) + 40, M5Cardputer.Display.height() / 2);
-    prevMills = cMills;
-    minute--;
-    if ((minute < 0 && breakMinute > 0) || minute == 60) {
-
-      minute = 59;
-      breakMinute--;
-    } else if (minute < 0 && breakMinute == 0) {
-      minute = 59;
-      M5Cardputer.Display.clear();
-      mainState = 7;
-    }
-  }
-
-  if(M5Cardputer.Keyboard.isChange()){
-      if(M5Cardputer.Keyboard.isKeyPressed(KEY_BACKSPACE)){
-             M5Cardputer.Display.clear();
-             resetParams();
-             mainState = 0;
-      }
-  }
-}
-
-void postSesh(){
-
-  M5Cardputer.Display.setTextColor(YELLOW,BLACK);
-  M5Cardputer.Display.setFont(&fonts::FreeSans9pt7b);
-  M5Cardputer.Display.drawString("Session Finished!", M5Cardputer.Display.width() / 2,20);
-  M5Cardputer.Display.drawString("Press Space to Continue", M5Cardputer.Display.width() / 2, M5Cardputer.Display.height() / 2);
-
-  beepTone(1,volumeLevel);
-
-  if(M5Cardputer.Keyboard.isChange()){
-      if(M5Cardputer.Keyboard.isKeyPressed(KEY_BACKSPACE)){
-             M5Cardputer.Display.clear();
-             resetParams();
-             mainState = 0;
-      }else if(M5Cardputer.Keyboard.isKeyPressed(' ')){
-             M5Cardputer.Display.clear();
-             workMinute = savedMinute;
-             breakMinute = savedBreak;
-             mainState = 4;
-      }
-  }
-}
-
-void postTimer(){
-
-  M5Cardputer.Display.setTextColor(YELLOW,BLACK);
-  M5Cardputer.Display.setFont(&fonts::FreeSans9pt7b);
-  M5Cardputer.Display.drawString("Timer Finished!", M5Cardputer.Display.width() / 2,20);
-  M5Cardputer.Display.drawString("Press del to exit", M5Cardputer.Display.width() / 2, M5Cardputer.Display.height() / 2);
-
-  beepTone(1,volumeLevel);
-
-  if(M5Cardputer.Keyboard.isChange()){
-      if(M5Cardputer.Keyboard.isKeyPressed(KEY_BACKSPACE)){
-             M5Cardputer.Display.clear();
-             resetParams();
-             mainState = 0;
-      } 
-    }
-}
-
-void beepTone(int toneVal, int volume){
-
-  switch (volume)
-  {
-
-  case 1:
-    M5Cardputer.Speaker.setVolume(0);
-    break;
-  
-  case 2:
-    M5Cardputer.Speaker.setVolume(50);
-    break;
-  
-  case 3:
-    M5Cardputer.Speaker.setVolume(100);
-    break;
-  
-  case 4:
-    M5Cardputer.Speaker.setVolume(150);
-    break;
-  
-  case 5:
-    M5Cardputer.Speaker.setVolume(250);
-    break;
-  
-  default:
-    break;
-  }
-  switch (toneVal)
-  {
-  case 1:
-    M5Cardputer.Speaker.tone(4000, 100);
-    delay(300);
-    M5Cardputer.Speaker.tone(4000, 100);
-    delay(500);
-    M5Cardputer.Speaker.tone(4000, 100);
-    delay(300);
-    M5Cardputer.Speaker.tone(4000, 100);
-    delay(500);
-    break;
-
-  case 2:
-    M5Cardputer.Speaker.tone(4000, 100);
-    delay(300);
-    M5Cardputer.Speaker.tone(4000, 100);
-    delay(500);
-    break;
-
-  case 3:
-    M5Cardputer.Speaker.tone(4000, 100);
-    delay(300);
-    break;
-
-  default:
-    break;
-  }
-}
-
-void resetParams(){
-
-  mainState = 0;
-  timerMinutes = 0;
-  workMinute = 0;
-  breakMinute = 0;
-  minute = 59;
-
+  delay(2);
 }

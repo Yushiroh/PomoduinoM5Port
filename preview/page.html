@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>YushiPomo preview</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 16px 12px 32px; background: #1d1f27; color: #e6e7ec; font: 16px/1.45 system-ui, "Segoe UI", Roboto, sans-serif;
+         display: flex; flex-direction: column; align-items: center; -webkit-tap-highlight-color: transparent; }
+  h1 { font-size: 20px; margin: 0 0 10px; }
+  button { font: inherit; color: inherit; cursor: pointer; touch-action: manipulation; user-select: none; -webkit-user-select: none; }
+  button:focus-visible { outline: 3px solid #7fb0ff; outline-offset: 2px; }
+  #controls { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; align-items: center; margin-bottom: 14px; }
+  #controls button { background: #343845; border: 1px solid #505669; border-radius: 8px; padding: 8px 14px; min-height: 42px; }
+  #controls button[aria-pressed=true] { background: #ffd600; border-color: #ffd600; color: #15161b; font-weight: 700; }
+  #speedNow { width: 100%; text-align: center; font-size: 14px; color: #b9bdca; min-height: 20px; }
+
+  #body { width: min(100%, 780px); background: linear-gradient(#eeeae1, #d8d3c8); border-radius: 22px; padding: 14px 18px 20px; position: relative;
+          box-shadow: 0 14px 40px #000a, inset 0 2px 0 #fff, inset 0 -4px 0 #b6b0a3; }
+  #top { display: flex; justify-content: space-between; align-items: center; color: #57534a; font-size: 13px; margin: 0 4px 10px; }
+  #g0 { background: #f0793a; color: #2a1206; border: 0; border-bottom: 3px solid #b34f1c; border-radius: 7px; padding: 6px 14px; min-height: 36px; font-weight: 700; }
+  #glass { background: #0a0a0c; border-radius: 12px; padding: 12px; width: min(100%, 744px); margin: 0 auto 16px; }
+  canvas { display: block; width: 100%; image-rendering: crisp-edges; image-rendering: pixelated; background: #000; transition: filter .25s; }
+  canvas.flip { transform: rotate(180deg); }
+  #keys { display: flex; flex-direction: column; gap: 6px; }
+  .row { display: flex; gap: 5px; }
+  .key { flex: 1 1 0; min-width: 0; height: 40px; padding: 0; border: 0; border-bottom: 3px solid #23252e; border-radius: 6px; background: #474b59; color: #dfe1e8; font-size: 12px; }
+  .key.use { background: #5b6178; color: #fff; font-weight: 700; box-shadow: inset 0 0 0 2px #ffd600; }
+  .key:active, .key.down, #pad button:active, #pad button.down { transform: translateY(2px); background: #ffd600; color: #15161b; }
+  #pad { display: none; grid-template-columns: repeat(4, 1fr); gap: 8px; width: 100%; margin-top: 14px; }
+  #pad button { background: #343845; border: 1px solid #505669; border-radius: 10px; min-height: 54px; padding: 4px; font-weight: 700; }
+  #pad small { display: block; font-weight: 400; font-size: 12px; color: #c4c8d4; }
+  #pad button:active small, #pad button.down small { color: #15161b; }
+  #notes { width: min(100%, 780px); margin-top: 18px; font-size: 15px; color: #cdd0da; }
+  #notes h2 { font-size: 16px; color: #fff; margin: 14px 0 4px; }
+  #notes p { margin: 4px 0; } #notes b { color: #ff8d80; }
+  @media (max-width: 640px) {
+    #body { padding: 10px 8px 12px; border-radius: 16px; } #glass { padding: 6px; border-radius: 8px; margin-bottom: 10px; }
+    #pad { display: grid; } .row { gap: 2px; } #keys { gap: 4px; }
+    .key { height: 30px; font-size: 9px; border-radius: 4px; border-bottom-width: 2px; } .key.use { box-shadow: inset 0 0 0 1px #ffd600; } .key.long { font-size: 7px; }
+  }
+</style>
+</head>
+<body>
+<h1 id="title">YushiPomo preview</h1>
+<div id="controls">
+  <span>Speed</span>
+  <button data-speed="1" aria-pressed="true">1x</button>
+  <button data-speed="10" aria-pressed="false">10x</button>
+  <button data-speed="60" aria-pressed="false">60x</button>
+  <button id="turn">Turn the screen</button>
+  <button id="restart">Restart app</button>
+  <div id="speedNow" role="status"></div>
+</div>
+
+<div id="body">
+  <div id="top"><button id="g0" title="The G0 button: turns the screen">G0</button><span>Cardputer preview</span></div>
+  <div id="glass"><canvas id="screen" width="240" height="135" aria-label="Cardputer screen"></canvas></div>
+  <div id="keys"></div>
+</div>
+<div id="pad"></div>
+
+<div id="notes">
+  <h2>Keys</h2>
+  <p>Click the keys (the app uses the yellow-edged ones) or type on your keyboard. Arrow up / down work as <b>;</b> and <b>.</b>, Backspace as <b>Del</b>.</p>
+  <h2>What is real here</h2>
+  <p>This page runs the app's own program code, with the same drawing library and fonts as the Cardputer, so screens, keys and timing rules are the real ones. At 10x and 60x it drops to 1x while the alarm rings: press any key to go on.</p>
+  <h2>What differs on the device</h2>
+  <p>Sound, brightness and dimming, the battery reading (made up here: 80%) and the feel of the keys. The picture is also much larger here: the real screen is about 2.5 cm wide.</p>
+</div>
+
+<script>/*APP_JS*/</script>
+<script>
+(function () {
+  'use strict';
+  var $ = function (id) { return document.getElementById(id); };
+  var screen = $('screen'), ctx = screen.getContext('2d'), image = ctx.createImageData(240, 135);
+  var DEL = 8, ENTER = 13, TURN = 14, STORE = 'yushipomo-preview';
+  var app, picture, speed = 1, clock = 0, before = 0;
+
+  // ---- sound: a sine wave, like the speaker's; browsers allow it after the first click or key
+  var audio = null, gain = null, volume = 0, voice = null;
+  function wakeAudio() {
+    var A = window.AudioContext || window.webkitAudioContext;
+    if (!audio && A) { audio = new A(); gain = audio.createGain(); gain.connect(audio.destination); gain.gain.value = volume; }
+    if (audio && audio.state === 'suspended') audio.resume();
+  }
+  function toneOff() { if (voice) { try { voice.stop(); } catch (e) {} voice = null; } }
+  function tone(hz, ms) {
+    window.previewTones = (window.previewTones || 0) + 1;
+    if (!audio || audio.state !== 'running') return;
+    toneOff();
+    voice = audio.createOscillator(); voice.frequency.value = hz; voice.connect(gain);
+    voice.start(); voice.stop(audio.currentTime + ms / 1000);
+  }
+
+  var hardware = {
+    battery: 80,
+    onTone: tone, onToneOff: toneOff,
+    onVolume: function (v) { volume = v / 255 * 0.25; if (gain) gain.gain.value = volume; },
+    onBrightness: function (v) { screen.style.filter = v < 100 ? 'brightness(.4)' : 'none'; },
+    onFlip: function (f) { screen.className = f ? 'flip' : ''; },
+    onSave: function (s) { try { localStorage.setItem(STORE, JSON.stringify(s)); } catch (e) {} }
+  };
+  function saved() {
+    try { var s = JSON.parse(localStorage.getItem(STORE)); if (s && s.length === 7) return s; } catch (e) {}
+    return [0, 0, 0, 0, 0, 0, 0];   // nothing saved: the app's own defaults
+  }
+
+  function draw() {
+    if (!app._pv_draw()) return;
+    var m = app.HEAPU8, d = image.data, p = picture, i, c;
+    for (i = 0; i < 240 * 135 * 4; i += 4, p += 2) {   // 16-bit colour, high byte first
+      c = m[p] << 8 | m[p + 1];
+      d[i] = (c >> 11) * 255 / 31; d[i + 1] = (c >> 5 & 63) * 255 / 63; d[i + 2] = (c & 31) * 255 / 31; d[i + 3] = 255;
+    }
+    ctx.putImageData(image, 0, 0);
+  }
+
+  // The app's millis(): real time x speed, handed over in small steps like the Cardputer's loop.
+  function advance() {
+    var t = performance.now(), real = t - before, step; before = t;
+    if (real > 2000) { clock += real * (app._pv_ringing() ? 1 : speed); app._pv_tick(clock >>> 0); }   // the page slept: catch up at once
+    else while (real > 0) {
+      var ringing = app._pv_ringing(), rate = ringing ? 1 : speed;
+      step = Math.min(real, 20 / rate); real -= step; clock += step * rate;
+      app._pv_tick(clock >>> 0);
+      if (!ringing && app._pv_ringing()) break;        // slow down as soon as the alarm starts
+    }
+    $('speedNow').textContent = speed === 1 ? '' : app._pv_ringing() ? 'Alarm: running at 1x until you press a key' : 'Running ' + speed + ' times faster than real time';
+    draw();
+  }
+  function loop() { advance(); requestAnimationFrame(loop); }
+  function press(code) { wakeAudio(); advance(); app._pv_key(code, clock >>> 0); draw(); }
+
+  // ---- the keyboard
+  var used = { '1': 1, '2': 1, '=': 1, '-': 1, 's': 1, ';': 1, '.': 1, '`': 1, 'Del': 1, 'Enter': 1, 'Space': 1 };
+  var rows = [
+    ['`', '1', '2', '3', '4', '5', '6', '7', '8', '9', '0', '-', '=', 'Del'],
+    ['Tab', 'q', 'w', 'e', 'r', 't', 'y', 'u', 'i', 'o', 'p', '[', ']', '\\'],
+    ['Fn', 'Aa', 'a', 's', 'd', 'f', 'g', 'h', 'j', 'k', 'l', ';', "'", 'Enter'],
+    ['Ctrl', 'Opt', 'Alt', 'z', 'x', 'c', 'v', 'b', 'n', 'm', ',', '.', '/', 'Space']];
+  function codeOf(name) { return name === 'Del' ? DEL : name === 'Enter' ? ENTER : name === 'Space' ? 32 : name === 'G0' ? TURN : name.length > 1 ? 0 : name.charCodeAt(0); }
+  var buttons = {};
+  function wire(b, name) {
+    b.type = 'button';
+    b.onclick = function () { press(codeOf(name)); };
+    b.onmousedown = function (e) { e.preventDefault(); };   // keep the focus off, so Space and Enter go to the app
+    (buttons[name] = buttons[name] || []).push(b);
+  }
+  rows.forEach(function (row) {
+    var line = document.createElement('div'); line.className = 'row';
+    row.forEach(function (name) {
+      var b = document.createElement('button'); b.className = 'key' + (used[name] ? ' use' : '') + (name.length > 4 ? ' long' : '');
+      b.textContent = name.length === 1 ? name.toUpperCase() : name; wire(b, name); line.appendChild(b);
+    });
+    $('keys').appendChild(line);
+  });
+  [['1', 'Pomodoro'], ['2', 'Timer'], [';', 'up'], ['=', '+5'], ['Del', 'back'], ['s', 'skip'], ['.', 'down'], ['-', '-5'],
+   ['Space', 'pause'], ['Enter', 'ok'], ['G0', 'turn']].forEach(function (k) {
+    var b = document.createElement('button'), s = document.createElement('small');
+    b.textContent = k[0].length === 1 ? k[0].toUpperCase() : k[0]; s.textContent = k[1]; b.appendChild(s); wire(b, k[0]);
+    if (k[0] === 'Space') b.style.gridColumn = 'span 2';
+    $('pad').appendChild(b);
+  });
+  wire($('g0'), 'G0'); wire($('turn'), 'G0');
+
+  var MAP = { Backspace: 'Del', Delete: 'Del', Enter: 'Enter', ' ': 'Space', ArrowUp: ';', ArrowDown: '.', Escape: '`', '+': '=', '_': '-' };
+  function nameOf(e) { return MAP[e.key] || (e.key.length === 1 ? e.key.toLowerCase() : null); }
+  window.addEventListener('keydown', function (e) {
+    if (e.ctrlKey || e.altKey || e.metaKey || !app) return;
+    var t = document.activeElement;                    // someone tabbing through the page: Enter / Space press that button
+    if ((e.key === ' ' || e.key === 'Enter') && t && t.tagName === 'BUTTON') return;
+    var name = nameOf(e); if (!name) return;
+    e.preventDefault();
+    if (e.repeat) return;
+    (buttons[name] || []).forEach(function (b) { b.classList.add('down'); });
+    press(codeOf(name));
+  });
+  window.addEventListener('keyup', function () {
+    Array.prototype.forEach.call(document.querySelectorAll('.down'), function (b) { b.classList.remove('down'); });
+  });
+
+  Array.prototype.forEach.call(document.querySelectorAll('[data-speed]'), function (b) {
+    b.onmousedown = function (e) { e.preventDefault(); };
+    b.onclick = function () {
+      advance(); wakeAudio(); speed = +b.getAttribute('data-speed');
+      Array.prototype.forEach.call(document.querySelectorAll('[data-speed]'), function (o) { o.setAttribute('aria-pressed', o === b); });
+    };
+  });
+  function start() { var s = saved(); toneOff(); picture = app._pv_begin(s[0], s[1], s[2], s[3], s[4], s[5], s[6], clock >>> 0); draw(); }
+  $('restart').onmousedown = function (e) { e.preventDefault(); };
+  $('restart').onclick = function () { wakeAudio(); start(); };
+
+  createApp(hardware).then(function (m) {
+    app = m; before = performance.now(); start();
+    $('title').textContent = m.UTF8ToString(m._pv_version()) + ' preview';
+    requestAnimationFrame(loop);
+  }).catch(function (e) { $('title').textContent = 'The preview could not start: ' + e; });
+})();
+</script>
+</body>
+</html>
