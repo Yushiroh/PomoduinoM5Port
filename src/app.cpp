@@ -1,7 +1,7 @@
 #include "app.h"
 
 namespace {
-const uint32_t SPLASH_MS = 1200, DIM_AFTER_MS = 30000, SAVE_AFTER_MS = 1500, BATTERY_EVERY_MS = 5000;
+const uint32_t SPLASH_MS = 2600, DIM_AFTER_MS = 30000, SAVE_AFTER_MS = 1500, BATTERY_EVERY_MS = 5000;
 const uint32_t RING_PHASE_MS = 10000;   // work <-> break: the next phase is already running
 const uint32_t RING_END_MS = 60000;     // timer or session finished
 const int BRIGHT = 160, DIM = 30;
@@ -20,6 +20,7 @@ void Settings::clamp() {
   timer = clampInt(timer, 1, MAX_MINUTES);
   rounds = clampInt(rounds, 1, MAX_ROUNDS);
   volume = clampInt(volume, 0, MAX_VOLUME);
+  anim = clampInt(anim, 0, 2);
 }
 
 void App::begin(Hal *hal, const Settings &saved, uint32_t now) {
@@ -89,6 +90,7 @@ void App::startPhase(Phase p, uint32_t carry) {
   shownSec_ = -1;
   paused = false;
   idle_ = 0;
+  starts++;
   go(Screen::Run);
 }
 
@@ -97,6 +99,15 @@ void App::startPomodoro() {
   round = 1;
   doneMask = 0;
   startPhase(Phase::Work, 0);
+}
+
+void App::jump(Phase p, uint32_t leftMs, uint32_t now) {
+  tick(now);
+  stopRing();
+  round = p == Phase::LongBreak ? cfg.rounds : 1;
+  doneMask = p == Phase::Work || p == Phase::Timer ? 0 : (uint16_t)((1u << round) - 1);
+  startPhase(p, 0);
+  if (leftMs < duration_) elapsed_ = duration_ - leftMs;
 }
 
 void App::startTimer() {
@@ -187,6 +198,8 @@ void App::setupKey(char k, int &value, int max) {
 
 void App::key(char k, uint32_t now) {
   tick(now);
+  keys++;
+  lastKey = k;
   wake();
   if (k == '`') k = KEY_CH_DEL;                        // Esc does the same as Del
 
@@ -207,6 +220,7 @@ void App::key(char k, uint32_t now) {
     case Screen::Menu:
       if (k == '1') { click(); step = 0; go(Screen::PomoSetup); }
       else if (k == '2') { click(); go(Screen::TimerSetup); }
+      else if (k == '3') { cfg.anim = (cfg.anim + 2) % 3; unsaved_ = 0; click(); dirty_ = true; }   // full, calm, off
       else if (k == ';') setVolume(cfg.volume + 1);
       else if (k == '.') setVolume(cfg.volume - 1);
       break;

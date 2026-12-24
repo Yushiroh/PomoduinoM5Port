@@ -1,21 +1,24 @@
-YushiPomo 2.0 for the M5Stack Cardputer ADV
+YushiPomo 2.1 for the M5Stack Cardputer ADV
 
 INSTALL NEXT TO YOUR OTHER APPS (the usual way, needs M5Launcher)
-1. Copy YushiPomo-2.0-app.bin to the SD card.
+1. Copy YushiPomo-2.1-app.bin to the SD card.
 2. Put the card in the Cardputer and start M5Launcher.
-3. Open SD, pick YushiPomo-2.0-app.bin, choose Install.
+3. Open SD, pick YushiPomo-2.1-app.bin, choose Install.
 4. Start it from the launcher. Settings are kept apart from those of TeachingPal and MorseTree.
 Your other apps stay on the SD card: install one again from there the same way.
 
-WARNING: YushiPomo-2.0-full.bin
+WARNING: YushiPomo-2.1-full.bin
 Flashed at 0x0 it REPLACES EVERYTHING on the Cardputer: M5Launcher, TeachingPal, MorseTree and saved settings.
 Only use it for a Cardputer that should run nothing but YushiPomo.
 
-GO BACK TO VERSION 1
-Install or flash yushiPomo_v1.bin the way you did before.
+GO BACK
+Install YushiPomo-2.0-app.bin the same way, or yushiPomo_v1.bin the way you did before.
 
 PICTURE UPSIDE DOWN?
 Press the G0 button. It is remembered.
+
+ANIMATIONS TOO MUCH, OR NOT SMOOTH?
+Key 3 in the menu: Full, Calm, Off. It is remembered. Key F in the menu shows pictures per second (F again hides it).
 
 JUST LOOKING
 Open preview.html in Chrome, Edge, Firefox or Safari: it is the same app, running in the browser.

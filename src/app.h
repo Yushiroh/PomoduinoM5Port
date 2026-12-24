@@ -4,7 +4,7 @@
 #include <stdint.h>
 
 #define APP_NAME "YushiPomo"
-#define APP_VERSION "2.0"
+#define APP_VERSION "2.1"
 
 // Keys arrive as characters; these three have no printable one.
 enum : char { KEY_CH_DEL = 8, KEY_CH_ENTER = 13, KEY_CH_TURN = 14 /* the G0 button */ };
@@ -16,11 +16,12 @@ struct Settings {
   int rounds = 4;                         // work rounds before the long break, 1-9
   int timer = 10;                         // Timer mode, minutes
   int volume = 3;                         // 0 = mute, 1-5
+  int anim = 2;                           // animations: 0 off, 1 calm, 2 full
   bool flip = false;                      // screen upside down
   void clamp();
   bool operator==(const Settings &o) const {
     return work == o.work && brk == o.brk && longBrk == o.longBrk && rounds == o.rounds && timer == o.timer &&
-           volume == o.volume && flip == o.flip;
+           volume == o.volume && anim == o.anim && flip == o.flip;
   }
 };
 
@@ -46,6 +47,8 @@ class App {
   void key(char k, uint32_t now);    // one key press
   bool takeDirty() { bool d = dirty_; dirty_ = false; return d; }   // true = the picture changed
 
+  void jump(Phase p, uint32_t leftMs, uint32_t now);   // the preview's scene buttons: any phase, any time left
+
   // what the screens show
   Settings cfg;
   Screen screen = Screen::Splash;
@@ -56,6 +59,8 @@ class App {
   uint16_t doneMask = 0;             // bit r-1 = work round r was finished (not skipped)
   int pomodoros = 0;                 // finished since the app started (there is no clock battery, so no dates)
   bool paused = false;
+  uint32_t keys = 0, starts = 0;     // key presses and phases started so far: the animations react to them
+  char lastKey = 0;
   int battery = -1;                  // smoothed, below 0 = unknown
 
   uint32_t remainingMs() const { return elapsed_ < duration_ ? duration_ - elapsed_ : 0; }

@@ -1,7 +1,20 @@
-# YushiPomo 2.0
+# YushiPomo 2.1
 
 A Pomodoro and countdown timer for the **M5Stack Cardputer ADV** (made to run on the original Cardputer too).
 No Wi-Fi, no SD card needed.
+
+## Pom and the scenes (2.1)
+
+Pom, a pixel-art tomato drawn for this app, keeps you company. *Pomodoro* is Italian for tomato.
+
+- **Work**: types, reads or thinks at a desk. Through the window the day goes from morning to night, and the plant grows
+  from a sprout to a red tomato as the round goes on. In the last minute Pom gets excited.
+- **Break**: a garden; Pom waves, drinks, stretches, looks around. The flowers open one after the other.
+- **Long break**: asleep in a nightcap under the moon. **Timer**: a desert evening; the hourglass runs with your time.
+- Paused, quitting, the alarm and the end of a session each have their own mood. Digits roll, screens wipe.
+- **Animations: Full, Calm or Off** (key `3` in the menu, saved). Calm = only Pom and the slow scenery. Off = a still
+  picture that changes with the time. When the screen dims, the animation slows down by itself.
+- Nothing flashes hard, and painting runs in its own task: it never holds up a key, the alarm or the time.
 
 ## What it does
 
@@ -20,7 +33,7 @@ No Wi-Fi, no SD card needed.
 
 | Where | Keys |
 |---|---|
-| Menu | `1` Pomodoro, `2` Timer, `;` `.` volume (0 = Mute) |
+| Menu | `1` Pomodoro, `2` Timer, `3` animations (Full, Calm, Off), `;` `.` volume (0 = Mute). `F` shows pictures per second |
 | Setting a time | `;` +1, `.` -1, `=` and `-` to the next 5, **Enter** next page, **Space** start now, **Del** back |
 | Running | **Space** pause / resume, **S** skip, **Del** quit, `;` `.` volume |
 | Alarm | any key stops it (and does nothing else) |
@@ -37,6 +50,7 @@ See [HOW TO INSTALL.txt](HOW%20TO%20INSTALL.txt). Version 1 stays available as `
 pio run                                             # .pio/build/cardputer/firmware.bin (app), firmware.factory.bin (all)
 EMSDK=~/emsdk preview/build.sh                      # preview/preview.html: the app in a browser, one file
 EMSDK=~/emsdk test/run.sh                           # logic tests (uses g++ or clang++ if there is one)
+EMSDK=~/emsdk test/screens.sh                       # picture tests: nothing left over, no flashing (after preview/build.sh)
 python preview/check_preview.py preview/preview.html shots   # drives the preview (needs Playwright)
 ```
 
@@ -45,9 +59,12 @@ python preview/check_preview.py preview/preview.html shots   # drives the previe
 | File | What |
 |---|---|
 | `src/app.h`, `src/app.cpp` | the app: screens, keys, timing, alarm. No hardware, no display library |
-| `src/screens.cpp` | draws the screens on a 240x135 sprite with M5GFX |
-| `src/main.cpp` | the Cardputer: keys, screen, speaker, battery, saved settings |
-| `preview/` | the browser: the same `app.cpp` and `screens.cpp`, compiled to WebAssembly |
+| `src/screens.cpp` | puts every picture together: time, text, transitions, what Pom does. Letters come from M5GFX |
+| `src/mascot.cpp` | draws Pom from a pose: squash, lean, hands, eyes, mouth |
+| `src/scenes.cpp` | paints the scenes and the props |
+| `src/px.h`, `src/px.cpp` | the pixel painter (discs, curves, dithered sky) |
+| `src/main.cpp` | the Cardputer: keys, screen, speaker, battery, saved settings. Time and keys on one core, painting on the other |
+| `preview/` | the browser: the same files except `main.cpp`, compiled to WebAssembly |
 
 Time is the sum of `millis()` differences, so pauses and the 49-day `millis()` wrap don't disturb it, and the few
 milliseconds a phase runs over go into the next one.

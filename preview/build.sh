@@ -17,7 +17,7 @@ for f in lgfx/v1/LGFXBase.cpp lgfx/v1/lgfx_fonts.cpp lgfx/v1/lgfx_v1.cpp lgfx/v1
     case "$f" in *.cpp) em++ -std=c++17 -w "${flags[@]}" -c "$gfx/$f" -o "$o" ;; *) emcc -w "${flags[@]}" -c "$gfx/$f" -o "$o" ;; esac
   fi
 done
-for f in "$root/src/app.cpp" "$root/src/screens.cpp" "$here/preview.cpp"; do
+for f in "$root/src/app.cpp" "$root/src/screens.cpp" "$root/src/scenes.cpp" "$root/src/mascot.cpp" "$root/src/px.cpp" "$here/preview.cpp"; do
   o="$b/$(basename "$f").o"; objs+=("$o"); em++ -std=c++17 -Wall "${flags[@]}" -isystem "$gfx" -c "$f" -o "$o"
 done
 em++ -O2 "${objs[@]}" -sSINGLE_FILE=1 -sMODULARIZE=1 -sEXPORT_NAME=createApp -sENVIRONMENT=web -sALLOW_MEMORY_GROWTH=0 \
